@@ -1,7 +1,7 @@
 ---
 description: >-
   Add mid-roll and rewarded ads to a Unity WebGL game on VIVERSE with the
-  VIVERSE Ad SDK Unity package. Covers setup, cooldowns, pausing, and rewards.
+  VIVERSE Ad SDK Unity package. Covers setup, pausing, ad-free players, and rewards.
 hidden: true
 ---
 
@@ -15,15 +15,21 @@ hidden: true
 Ads are not part of the [VIVERSE Unity SDK](viverse-unity-sdk.md). Import the VIVERSE Ad SDK Unity package alongside it. The package includes its own WebGL bridge, so you don't add a script tag to your WebGL template.
 {% endhint %}
 
+{% hint style="warning" %}
+**The Ad SDK is in invite-only beta**
+
+Submit your game for [review](https://app.gitbook.com/s/4pMiThqqrBzfvP8uy5am/content-review) before you make it public with ads. VIVERSE must approve every game that uses the Ad SDK before its ads go live.
+{% endhint %}
+
 ## Before you start
 
-The VIVERSE Ad SDK runs only on the VIVERSE platform. In the Unity Editor, the package simulates every ad so you can test your game logic, but real ads appear only in a WebGL build published to VIVERSE.
+The VIVERSE Ad SDK runs only on the VIVERSE platform. In the Unity Editor, the package simulates every ad so you can test your game logic, but real ads appear only in a WebGL build uploaded to VIVERSE and opened with the preview in VIVERSE Studio.
 
 You need:
 
 * A Unity project with the **WebGL** build target.
 * A [VIVERSE App ID ](https://app.gitbook.com/s/4pMiThqqrBzfvP8uy5am/how-to-publish#option-2-create-an-experience-create-an-app-id)for your game.
-* The [VIVERSE Ad SDK Unity package](https://github.com/VIVERSE-DOCS/viverse-docs/blob/main/samples/VADK_stage_v0.0.6.unitypackage), `VADK_v0.0.6.unitypackage`.
+* The [VIVERSE Ad SDK Unity package](https://github.com/VIVERSE-DOCS/viverse-docs/blob/main/samples/VADK_v0.0.9_prod.unitypackage), `VADK_v0.0.9_prod.unitypackage`.
 
 ## Ad formats on this page
 
@@ -46,7 +52,7 @@ Import the package, add the two client components to your first scene, and initi
 {% step %}
 ### Import the package
 
-In Unity, open **Assets > Import Package > Custom Package** and select `VADK_v0.0.6.unitypackage`. The scripts use the `ViverseAdSDK` namespace.
+In Unity, open **Assets > Import Package > Custom Package** and select `VADK_v0.0.9_prod.unitypackage`. The scripts use the `ViverseAdSDK` namespace.
 
 The package includes a sample scene, `ViverseAdFullscreenButtonTestScene`, with a button for each ad format. Its test UI uses the Input System package. If your project doesn't use the Input System, clear the `Assets/Scenes` folder and `ViverseAdFullscreenTestUIBuilder.cs` in the import dialog.
 {% endstep %}
@@ -65,7 +71,7 @@ Both components persist across scene loads. Give each GameObject a name that is 
 Call `InitAsync` once at startup, before you show any ad. It returns `true` when the SDK is ready.
 
 ```csharp
-// VIVERSE Ad SDK 0.0.6 — Unity C#
+// VIVERSE Ad SDK 0.0.9 — Unity C#
 using UnityEngine;
 using ViverseAdSDK;
 
@@ -99,22 +105,27 @@ Every format on this page covers the screen, so your game must stop while the ad
 | `OnBreakEnd`   | Resume everything you paused.                                           |
 | `OnError`      | Resume everything you paused, and let the game continue.                |
 
-Resume in both `OnBreakEnd` and `OnError`. When no ad is available, `OnError` fires instead of `OnBreakStart`. The task returned by each `Show...Async` method completes when the ad is ready or starts, not when it ends, so use the events to resume your game.
+Pause in `OnBreakStart`, not when you call a `Show...Async` method. Some players never see an ad, and for them `OnBreakStart` doesn't fire, so a game that pauses early stays paused. See [Players who don't see ads](#players-who-dont-see-ads).
 
-The `AdBreakManager` component below handles pausing, cooldowns, and rewards for the rest of this page. It pauses with `Time.timeScale` and `AudioListener.pause`; replace those with your game's own pause logic if you have it.
+Resume in both `OnBreakEnd` and `OnError`. `OnError` fires instead of an ad when no ad is available, during the mid-roll cooldown, or while another ad is still running.
+
+{% hint style="warning" %}
+**Don't wait for a `Show...Async` task**
+
+Each task completes when the ad is ready or starts. When VIVERSE skips an ad, the task never completes, so code that awaits it before continuing gets stuck. Drive your game from the events, and treat the task only as a way to catch request failures.
+{% endhint %}
+
+The `AdBreakManager` component below handles pausing and rewards for the rest of this page. It pauses with `Time.timeScale` and `AudioListener.pause`; replace those with your game's own pause logic if you have it.
 
 ```csharp
-// VIVERSE Ad SDK 0.0.6 — Unity C#
+// VIVERSE Ad SDK 0.0.9 — Unity C#
 using System;
+using System.Threading.Tasks;
 using UnityEngine;
 using ViverseAdSDK;
 
 public class AdBreakManager : MonoBehaviour
 {
-    private const float MidrollCooldownSeconds = 30f; // shared by Overlay and Video
-
-    private float _lastMidrollTime = float.NegativeInfinity;
-    private bool _adInProgress;
     private bool _paused;
     private float _timeScaleBeforeAd = 1f;
     private Action _pendingReward;
@@ -143,18 +154,20 @@ public class AdBreakManager : MonoBehaviour
 
     private void HandleBreakStart(FullscreenAdHandle handle) => PauseForAd();
 
-    private void HandleBreakEnd(FullscreenAdHandle handle, bool skipped)
-    {
-        _adInProgress = false;
-        ResumeAfterAd();
-    }
+    private void HandleBreakEnd(FullscreenAdHandle handle, bool skipped) => ResumeAfterAd();
 
     private void HandleError(FullscreenAdHandle handle, string message)
     {
-        _adInProgress = false;
-        _pendingReward = null;
         ResumeAfterAd();
         Debug.LogWarning($"Ad not shown ({handle.Format}): {message}");
+    }
+
+    // Observes a request without waiting on it. If VIVERSE skips the ad,
+    // the task never completes, and nothing here blocks the game.
+    private static async void ObserveRequest(Task<FullscreenAdHandle> request)
+    {
+        try { await request; }
+        catch (Exception) { /* OnError has already resumed the game. */ }
     }
 
     // Safe to call more than once.
@@ -183,64 +196,50 @@ public class AdBreakManager : MonoBehaviour
 Never block gameplay because an ad failed. Ad blockers, network errors, and empty ad inventory all arrive as `OnError`. Your game must continue normally in every case.
 {% endhint %}
 
+## Players who don't see ads
+
+Depending on the player's account and the world's settings, such as VIVERSE Plus membership or Kids Mode, VIVERSE may skip some or all ads. When it skips an ad, the events work differently.
+
+| Format                          | What happens when VIVERSE skips the ad                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Overlay and Video               | Nothing is shown, no events fire, and the `Show...Async` task never completes.                                                |
+| Reward Overlay and Reward Video | The ad may play as usual, or be skipped. When it's skipped, only `OnRewardGranted` fires, and the player gets the reward right away. |
+
+Your game must never wait for an event or a task before it continues. Pause only in `OnBreakStart`, and make sure the game returns to normal after `OnRewardGranted` even when `OnBreakStart` and `OnBreakEnd` never fire.
+
 ## Show mid-roll ads between levels
 
 Show Overlay or Video ads at natural breaks, such as after a level ends and before the next one loads. Don't show one when the game first starts, before the player has played anything.
 
-Overlay and Video share one cooldown. Wait at least 30 seconds after either one before you call either one again. Add this method to `AdBreakManager`. It uses `Time.realtimeSinceStartup` so the cooldown keeps counting while `Time.timeScale` is `0`.
+Overlay and Video share a 30-second cooldown, and the SDK enforces it for you. If you call either one during the cooldown, or while another ad is running, `OnError` fires and your game carries on. You don't need your own cooldown timer. Add this method to `AdBreakManager`.
 
 ```csharp
-public async void ShowMidrollAd(bool video = false)
+public void ShowMidrollAd(bool video = false)
 {
-    if (!AdsReady || _adInProgress) return;
-    if (Time.realtimeSinceStartup - _lastMidrollTime < MidrollCooldownSeconds) return;
+    if (!AdsReady) return;
 
-    _lastMidrollTime = Time.realtimeSinceStartup;
-    _adInProgress = true;
-
-    try
-    {
-        if (video)
-            await ViverseAdsFullscreenClient.Instance.ShowVideoAsync();
-        else
-            await ViverseAdsFullscreenClient.Instance.ShowOverlayAsync();
-    }
-    catch (Exception ex)
-    {
-        // OnError has already resumed the game.
-        Debug.LogWarning($"Mid-roll ad not shown: {ex.Message}");
-    }
+    var fullscreen = ViverseAdsFullscreenClient.Instance;
+    ObserveRequest(video ? fullscreen.ShowVideoAsync() : fullscreen.ShowOverlayAsync());
 }
 ```
 
-Call it from your level flow, for example `adBreakManager.ShowMidrollAd();` when a level is complete. `OnBreakEnd` passes a `skipped` value for Video if you want to log whether the player skipped.
+Call it from your level flow, for example `adBreakManager.ShowMidrollAd();` when a level is complete, then continue loading the next level. `OnBreakEnd` passes a `skipped` value for Video if you want to log whether the player skipped.
 
 ## Show rewarded ads
 
-A rewarded ad gives the player something in exchange for watching, such as an extra life or in-game currency. The player must start it. Call it only from a button or similar control the player chooses, such as **Watch an ad to continue**, and never autoplay it.
+A rewarded ad gives the player something in exchange for watching, such as an extra life. The player must start it. Call it only from a button or similar control the player chooses, such as **Watch an ad to continue**, and never autoplay it.
 
-Grant the reward only in `OnRewardGranted`. Don't grant it in `OnBreakEnd`. Add these methods to `AdBreakManager`.
+Grant the reward only in `OnRewardGranted`. Don't grant it in `OnBreakEnd`, which doesn't fire when VIVERSE skips the ad. Add these methods to `AdBreakManager`.
 
 ```csharp
-public async void ShowRewardedAd(Action grantReward, bool video = true)
+public void ShowRewardedAd(Action grantReward, bool video = true)
 {
-    if (!AdsReady || _adInProgress) return;
+    if (!AdsReady) return;
 
-    _adInProgress = true;
     _pendingReward = grantReward;
 
-    try
-    {
-        if (video)
-            await ViverseAdsFullscreenClient.Instance.ShowRewardVideoAsync();
-        else
-            await ViverseAdsFullscreenClient.Instance.ShowRewardOverlayAsync();
-    }
-    catch (Exception ex)
-    {
-        // OnError has already resumed the game and cleared the reward.
-        Debug.LogWarning($"Rewarded ad not shown: {ex.Message}");
-    }
+    var fullscreen = ViverseAdsFullscreenClient.Instance;
+    ObserveRequest(video ? fullscreen.ShowRewardVideoAsync() : fullscreen.ShowRewardOverlayAsync());
 }
 
 private void HandleRewardGranted(FullscreenAdHandle handle, float amount, string type)
@@ -266,28 +265,42 @@ Decide what the reward is in your own game code. Don't rely on the `amount` and 
 {% hint style="info" %}
 **When `OnRewardGranted` fires**
 
-For Reward Video, the SDK currently raises `OnRewardGranted` when the ad starts playing, not when the video finishes.
-
-Players with VIVERSE AD FREE receive the reward without watching an ad. `OnRewardGranted` still fires for them, so always grant rewards from that event.
+For Reward Video, `OnRewardGranted` fires when the ad starts playing, not when the video finishes. Players get the reward even if they skip the video.
 {% endhint %}
+
+{% hint style="danger" %}
+**Don't use rewarded ads for valuable rewards**
+
+`OnRewardGranted` is triggered from your game's web page, so a player can trigger it without watching an ad, for example from the browser's developer tools. Don't tie high-value or tradable rewards to it. If your game has its own server, validate rewards there.
+{% endhint %}
+
+## Ad policies
+
+Games that break these rules won't be approved for ads:
+
+* Don't encourage players to click ads. For example, don't offer rewards for clicking an ad, or place buttons where players might click an ad by mistake.
+* Don't require players to turn off their ad blocker to play.
 
 ## Test your integration
 
-Test in two places. The Editor confirms your game logic, and a published WebGL build confirms real ads.
+Test in two places. The Editor confirms your game logic, and a WebGL build on VIVERSE confirms real ads.
 
-In the Unity Editor and other non-WebGL targets, `InitAsync` always succeeds and each `Show...Async` call simulates a complete ad: ready, break start, a reward for rewarded formats, then break end. No ad appears on screen. Use Play mode to check that your game pauses, resumes, and grants rewards in the right places.
+In the Unity Editor and other non-WebGL targets, `InitAsync` always succeeds and each `Show...Async` call simulates a complete ad: ready, break start, a reward for rewarded formats, then break end. No ad appears on screen. Use Play mode to check that your game pauses, resumes, and grants rewards in the right places. The Editor doesn't simulate skipped ads, so also check your code against [Players who don't see ads](#players-who-dont-see-ads).
 
-To see real ads, build for WebGL and [publish your game to VIVERSE](https://docs.viverse.com/standalone-app-publishing/unitywebgl-examples). Then check each item below.
+To see real ads, build for WebGL, [upload your game to VIVERSE](https://docs.viverse.com/standalone-app-publishing/unitywebgl-examples), and open it with the preview in VIVERSE Studio. Then check each item below.
 
 * Mid-roll ads appear between levels and never at game start.
-* A second mid-roll ad within 30 seconds of the first one is skipped.
+* A mid-roll ad requested within 30 seconds of the last one raises `OnError`, and the game carries on.
 * Gameplay, input, music, and sound effects stop during every ad and resume afterward.
 * The game keeps running when an ad fails. To test this, turn on an ad blocker.
 * Rewarded ads start only from a player action, and each ad grants its reward once.
+* The game never gets stuck waiting for an event or a task, including when an ad is skipped.
+
+When everything works, submit your game for review before you make it public.
 
 ## API reference
 
-These are the members this page uses. All of them are in the `ViverseAdSDK` namespace. Only one ad can show at a time.
+These are the members this page uses. All of them are in the `ViverseAdSDK` namespace. Only one ad can show at a time, apart from banner ads.
 
 ### ViverseAdsClient
 
@@ -314,4 +327,4 @@ These are the members this page uses. All of them are in the `ViverseAdSDK` name
 | `OnRewardGranted(FullscreenAdHandle, float amount, string type)` | Raised when the player earns the reward. Grant it here.           |
 | `OnError(FullscreenAdHandle, string message)`                    | Raised when the ad fails or isn't available. Resume your game.    |
 
-Each `Show...Async` task completes when the ad is ready or starts, and faults with an exception when the request fails. `FullscreenAdHandle` has a `RequestId` and a `Format` (`Overlay`, `Video`, `RewardOverlay`, or `RewardVideo`). Events fire for every request, so check `handle.Format` or `handle.RequestId` when you need to tell ads apart.
+Each `Show...Async` task completes when the ad is ready or starts, faults with an exception when the request fails, and never completes when VIVERSE skips the ad. `FullscreenAdHandle` has a `RequestId` and a `Format` (`Overlay`, `Video`, `RewardOverlay`, or `RewardVideo`). Events fire for every request, so check `handle.Format` or `handle.RequestId` when you need to tell ads apart.
