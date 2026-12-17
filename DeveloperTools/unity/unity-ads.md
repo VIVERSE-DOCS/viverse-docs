@@ -1,7 +1,7 @@
 ---
 description: >-
-  Add mid-roll and rewarded ads to a Unity WebGL game on VIVERSE with the
-  VIVERSE Ad SDK Unity package. Covers setup, pausing, ad-free players, and rewards.
+  Add banner, mid-roll, and rewarded ads to a Unity WebGL game on VIVERSE with
+  the VIVERSE Ad SDK. Covers setup, pausing, ad-free players, and rewards.
 hidden: true
 ---
 
@@ -33,20 +33,19 @@ You need:
 
 ## Ad formats on this page
 
-The SDK uses its own names for each format. Mid-roll ads are the Overlay and Video formats, and rewarded ads are the Reward Overlay and Reward Video formats.
+The SDK supports five ad formats. Banner ads stay on screen while the game runs. Mid-roll ads are the Overlay and Video formats, and rewarded ads are the Reward Overlay and Reward Video formats.
 
 | Format         | Type                                             | Who starts it             | Method                     |
 | -------------- | ------------------------------------------------ | ------------------------- | -------------------------- |
+| Banner         | Display ad in a fixed spot; doesn't pause the game | Your game               | `ShowBannerAsync()`        |
 | Overlay        | Mid-roll, full-screen interstitial               | Your game, between levels | `ShowOverlayAsync()`       |
 | Video          | Mid-roll, video interstitial                     | Your game, between levels | `ShowVideoAsync()`         |
 | Reward Overlay | Rewarded, full-screen, 15s video, image, or text | The player, from a button | `ShowRewardOverlayAsync()` |
 | Reward Video   | Rewarded, 60s video                              | The player, from a button | `ShowRewardVideoAsync()`   |
 
-The package also includes `ViverseAdsBannerClient` for banner ads, which this page doesn't cover.
-
 ## Set up the package
 
-Import the package, add the two client components to your first scene, and initialize the SDK once at startup.
+Import the package, add the client components to your first scene, and initialize the SDK once at startup.
 
 {% stepper %}
 {% step %}
@@ -60,9 +59,12 @@ The package includes a sample scene, `ViverseAdFullscreenButtonTestScene`, with 
 {% step %}
 ### Add the client components
 
-In your first scene, create two empty GameObjects named `ViverseAdsClient` and `ViverseAdsFullscreenClient`. Add the component with the same name to each one.
+In your first scene, create an empty GameObject named `ViverseAdsClient` and add the component with the same name. Then add a GameObject for each kind of ad you use, in the same way:
 
-Both components persist across scene loads. Give each GameObject a name that is unique in your scenes, because the WebGL bridge sends callbacks to it by name.
+* `ViverseAdsFullscreenClient` for mid-roll and rewarded ads.
+* `ViverseAdsBannerClient` for banner ads.
+
+All three components persist across scene loads. Give each GameObject a name that is unique in your scenes, because the WebGL bridge sends callbacks to it by name.
 {% endstep %}
 
 {% step %}
@@ -97,7 +99,7 @@ Check `ViverseAdsClient.Instance.IsInitialized` before each ad request, or subsc
 
 ## Pause and resume your game during an ad
 
-Every format on this page covers the screen, so your game must stop while the ad plays. `ViverseAdsFullscreenClient` raises events that tell you when to pause and when to resume.
+Overlay, Video, and both rewarded formats cover the screen, so your game must stop while the ad plays. Banner ads don't need this. `ViverseAdsFullscreenClient` raises events that tell you when to pause and when to resume.
 
 | Event          | What your game does                                                     |
 | -------------- | ----------------------------------------------------------------------- |
@@ -202,10 +204,103 @@ Depending on the player's account and the world's settings, such as VIVERSE Plus
 
 | Format                          | What happens when VIVERSE skips the ad                                                                                         |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Banner                          | Nothing is shown, no events fire, and the `ShowBannerAsync` task never completes. See [Show banner ads](#show-banner-ads).    |
 | Overlay and Video               | Nothing is shown, no events fire, and the `Show...Async` task never completes.                                                |
 | Reward Overlay and Reward Video | The ad may play as usual, or be skipped. When it's skipped, only `OnRewardGranted` fires, and the player gets the reward right away. |
 
 Your game must never wait for an event or a task before it continues. Pause only in `OnBreakStart`, and make sure the game returns to normal after `OnRewardGranted` even when `OnBreakStart` and `OnBreakEnd` never fire.
+
+## Show banner ads
+
+A banner ad sits in a fixed spot on the screen, such as the top, bottom, or side, while the game keeps running. It doesn't pause the game, and it can show at the same time as a mid-roll or rewarded ad. The package places the banner over your game's canvas, at the anchor and size you choose.
+
+| `BannerSize`              | Pixels    | Typical use                     |
+| ------------------------- | --------- | ------------------------------- |
+| `Leaderboard_728x90`      | 728 × 90  | Top or bottom on desktop        |
+| `MobileBanner_300x50`     | 300 × 50  | Top or bottom on phones         |
+| `MediumRectangle_300x250` | 300 × 250 | Side panel or menu screen       |
+| `LargeRectangle_336x280`  | 336 × 280 | Side panel or menu screen       |
+| `WideSkyscraper_160x600`  | 160 × 600 | Tall side column on desktop     |
+
+`BannerAnchor` sets the position: `TopLeft`, `Top`, `TopRight`, `MiddleLeft`, `Middle`, `MiddleRight`, `BottomLeft`, `Bottom`, or `BottomRight`.
+
+The `BannerManager` component below shows one banner and removes it when you're done. Like the fullscreen methods, `ShowBannerAsync` returns a task that never completes when VIVERSE skips the ad, so the component gets the banner's ID from the `OnBannerReady` event instead of awaiting the task.
+
+```csharp
+// VIVERSE Ad SDK 0.0.9 — Unity C#
+using System;
+using System.Threading.Tasks;
+using UnityEngine;
+using ViverseAdSDK;
+
+public class BannerManager : MonoBehaviour
+{
+    private bool _requested;
+    private string _bannerId;
+
+    private void Start()
+    {
+        var banners = ViverseAdsBannerClient.Instance;
+        banners.OnBannerReady += HandleBannerReady;
+        banners.OnBannerError += HandleBannerError;
+    }
+
+    private void OnDestroy()
+    {
+        var banners = ViverseAdsBannerClient.Instance;
+        if (banners == null) return;
+        banners.OnBannerReady -= HandleBannerReady;
+        banners.OnBannerError -= HandleBannerError;
+    }
+
+    public void ShowBanner()
+    {
+        if (_requested) return; // one banner at a time
+        if (ViverseAdsClient.Instance == null || !ViverseAdsClient.Instance.IsInitialized) return;
+        _requested = true;
+
+        var options = new BannerOptions
+        {
+            Size = Application.isMobilePlatform
+                ? BannerSize.MobileBanner_300x50
+                : BannerSize.Leaderboard_728x90,
+            Anchor = BannerAnchor.Bottom,
+            MarginPx = 8,
+        };
+        ObserveRequest(ViverseAdsBannerClient.Instance.ShowBannerAsync(options));
+    }
+
+    public void HideBanner()
+    {
+        if (_bannerId == null) return;
+        ViverseAdsBannerClient.Instance.HideBanner(_bannerId);
+        _bannerId = null;
+        _requested = false;
+    }
+
+    private void HandleBannerReady(string bannerId) => _bannerId = bannerId;
+
+    private void HandleBannerError(string bannerId, string message)
+    {
+        _requested = false; // the package removed the failed banner
+        Debug.LogWarning($"Banner ad not shown: {message}");
+    }
+
+    private static async void ObserveRequest(Task<BannerHandle> request)
+    {
+        try { await request; }
+        catch (Exception) { /* OnBannerError has already been raised. */ }
+    }
+}
+```
+
+Call `bannerManager.ShowBanner()` when the banner should appear, such as on your main menu, and `bannerManager.HideBanner()` when it should go.
+
+{% hint style="warning" %}
+**Keep banners away from game controls**
+
+The package reserves the banner's area on screen as soon as you call `ShowBannerAsync`. For players who don't see ads, that area stays empty but still blocks clicks and taps. Anchor banners where your game has no buttons or touch controls, such as a menu screen's margin.
+{% endhint %}
 
 ## Show mid-roll ads between levels
 
@@ -278,6 +373,9 @@ For Reward Video, `OnRewardGranted` fires when the ad starts playing, not when t
 
 Games that break these rules won't be approved for ads:
 
+* Keep banners in a fixed spot, such as the top, bottom, or side of the screen.
+* Don't hide a banner so players never see it, for example by covering it with other UI. A banner doesn't have to stay in view at all times.
+* Don't enlarge a banner to cover the whole page.
 * Don't encourage players to click ads. For example, don't offer rewards for clicking an ad, or place buttons where players might click an ad by mistake.
 * Don't require players to turn off their ad blocker to play.
 
@@ -285,10 +383,11 @@ Games that break these rules won't be approved for ads:
 
 Test in two places. The Editor confirms your game logic, and a WebGL build on VIVERSE confirms real ads.
 
-In the Unity Editor and other non-WebGL targets, `InitAsync` always succeeds and each `Show...Async` call simulates a complete ad: ready, break start, a reward for rewarded formats, then break end. No ad appears on screen. Use Play mode to check that your game pauses, resumes, and grants rewards in the right places. The Editor doesn't simulate skipped ads, so also check your code against [Players who don't see ads](#players-who-dont-see-ads).
+In the Unity Editor and other non-WebGL targets, `InitAsync` always succeeds and each `Show...Async` call simulates a complete ad: ready, break start, a reward for rewarded formats, then break end. `ShowBannerAsync` raises `OnBannerReady` right away, and `HideBanner` raises `OnBannerClosed`. No ad appears on screen. Use Play mode to check that your game pauses, resumes, and grants rewards in the right places. The Editor doesn't simulate skipped ads, so also check your code against [Players who don't see ads](#players-who-dont-see-ads).
 
 To see real ads, build for WebGL, [upload your game to VIVERSE](https://docs.viverse.com/standalone-app-publishing/unitywebgl-examples), and open it with the preview in VIVERSE Studio. Then check each item below.
 
+* Banner ads appear at their anchor, at a size that fits the screen, and don't cover game controls.
 * Mid-roll ads appear between levels and never at game start.
 * A mid-roll ad requested within 30 seconds of the last one raises `OnError`, and the game carries on.
 * Gameplay, input, music, and sound effects stop during every ad and resume afterward.
@@ -311,6 +410,19 @@ These are the members this page uses. All of them are in the `ViverseAdSDK` name
 | `IsInitialized`           | `true` after `InitAsync` succeeds.                            |
 | `OnInitialized`           | Raised when initialization succeeds.                          |
 | `OnInitializeFailed`      | Raised with an error message when initialization fails.       |
+
+### ViverseAdsBannerClient
+
+| Member                                 | Description                                                                 |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| `Instance`                             | The singleton component in your scene.                                      |
+| `ShowBannerAsync(BannerOptions)`       | Requests a banner. Returns `Task<BannerHandle>`.                            |
+| `HideBanner(string bannerId)`          | Removes a banner.                                                           |
+| `OnBannerReady(string bannerId)`       | Raised when the banner is showing.                                          |
+| `OnBannerError(string bannerId, string message)` | Raised when the banner fails to load or show.                     |
+| `OnBannerClosed(string bannerId)`      | Raised when a banner is removed.                                            |
+
+`BannerOptions` has four fields: `Size` (default `MediumRectangle_300x250`), `Anchor` (default `Bottom`), `MarginPx`, the gap from the anchor edge in pixels (default `0`), and `ZIndex` (default `9999`). `ShowBannerAsync` completes when the banner is ready, faults when it fails, and never completes when VIVERSE skips the ad. `BannerHandle.BannerId` is the ID to pass to `HideBanner`.
 
 ### ViverseAdsFullscreenClient
 

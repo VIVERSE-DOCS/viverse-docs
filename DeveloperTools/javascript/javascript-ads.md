@@ -1,7 +1,7 @@
 ---
 description: >-
-  Add mid-roll and rewarded ads to a JavaScript web game on VIVERSE with the
-  VIVERSE Ad SDK. Covers setup, pausing gameplay, ad-free players, and rewards.
+  Add banner, mid-roll, and rewarded ads to a JavaScript web game on VIVERSE
+  with the VIVERSE Ad SDK. Covers setup, pausing, ad-free players, and rewards.
 hidden: true
 ---
 
@@ -30,16 +30,15 @@ You need:
 
 ## Ad formats on this page
 
-The SDK uses its own names for each format. Mid-roll ads are the Overlay and Video formats, and rewarded ads are the Reward Overlay and Reward Video formats.
+The SDK supports five ad formats. Banner ads stay on screen while the game runs. Mid-roll ads are the Overlay and Video formats, and rewarded ads are the Reward Overlay and Reward Video formats.
 
 | Format         | Type                                             | Who starts it             | Method                |
 | -------------- | ------------------------------------------------ | ------------------------- | --------------------- |
+| Banner         | Display ad in a fixed spot; doesn't pause the game | Your game                 | `showBanner()`        |
 | Overlay        | Mid-roll, full-screen interstitial               | Your game, between levels | `showOverlay()`       |
 | Video          | Mid-roll, video interstitial                     | Your game, between levels | `showVideo()`         |
 | Reward Overlay | Rewarded, full-screen, 15s video, image, or text | The player, from a button | `showRewardOverlay()` |
 | Reward Video   | Rewarded, 60s video                              | The player, from a button | `showRewardVideo()`   |
-
-The SDK also supports banner ads, which this page doesn't cover.
 
 ## Set up the SDK
 
@@ -102,7 +101,7 @@ try {
 
 ## Pause and resume your game during an ad
 
-Every format on this page covers the screen, so your game must stop while the ad plays. The SDK tells you when to pause and when to resume through callbacks.
+Overlay, Video, and both rewarded formats cover the screen, so your game must stop while the ad plays. Banner ads don't need this. The SDK tells you when to pause and when to resume through callbacks.
 
 | Callback       | What your game does                                                     |
 | -------------- | ----------------------------------------------------------------------- |
@@ -140,10 +139,93 @@ Depending on the player's account and the world's settings, such as VIVERSE Plus
 
 | Format                        | What happens when VIVERSE skips the ad                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Overlay and Video             | Nothing is shown, and no callbacks fire.                                                               |
+| Banner, Overlay, and Video    | Nothing is shown, and no callbacks fire.                                                               |
 | Reward Overlay and Reward Video | The ad may play as usual, or be skipped. When it's skipped, only `onRewardGranted` fires, and the player gets the reward right away. |
 
 Your game must never wait for a callback before it continues. Pause only in `onBreakStart`, and make sure the game returns to normal after `onRewardGranted` even when `onBreakStart` and `onBreakEnd` never fire.
+
+## Show banner ads
+
+A banner ad sits in a fixed spot on the screen, such as the top, bottom, or side, while the game keeps running. It doesn't pause the game, and it can show at the same time as a mid-roll or rewarded ad.
+
+Banners come in these sizes only:
+
+| Size      | Typical use                     |
+| --------- | ------------------------------- |
+| `728x90`  | Top or bottom of a desktop page |
+| `300x50`  | Top or bottom of a phone screen |
+| `300x250` | Side panel or menu screen       |
+| `336x280` | Side panel or menu screen       |
+| `160x600` | Tall side column on desktop     |
+
+{% stepper %}
+{% step %}
+### Add a container element
+
+Add an empty element for the banner to your page, and position it where it won't cover your game's controls.
+
+```html
+<div id="banner-ad-container"></div>
+```
+
+```css
+#banner-ad-container {
+  position: fixed;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+}
+```
+
+Leave the container's width and height unset, and pass a size to `showBanner()`. If you don't pass a size, the SDK uses the container's current size, which must match a supported size exactly, or `showBanner()` throws an error.
+{% endstep %}
+
+{% step %}
+### Show the banner
+
+Call `showBanner()` with the container's ID after `init()` resolves. Use `sizeMapping` to pick a size that fits the player's screen. Each entry applies when the browser window is at least `viewport` pixels wide and tall.
+
+```javascript
+let bannerAd = null;
+
+function showBannerAd() {
+  if (!adsReady || bannerAd) return;
+
+  try {
+    bannerAd = viverseAds.showBanner('banner-ad-container', {
+      sizeMapping: [
+        { viewport: [768, 0], size: [728, 90] }, // desktop and tablet
+        { viewport: [0, 0], size: [300, 50] },   // phones
+      ],
+      onAdError: (error) => {
+        console.warn('Banner ad not shown:', error);
+      },
+    });
+  } catch (error) {
+    console.warn('Banner ad not shown:', error);
+  }
+}
+```
+
+To always use one size, pass `size: [728, 90]` instead of `sizeMapping`.
+{% endstep %}
+
+{% step %}
+### Remove the banner when you're done
+
+Call `destroy()` when you no longer want the banner, for example when the player leaves the main menu.
+
+```javascript
+function hideBannerAd() {
+  bannerAd?.destroy();
+  bannerAd = null;
+}
+```
+{% endstep %}
+{% endstepper %}
+
+Players who don't see ads get no banner and no callbacks, so the container stays empty. Keep the container's size unset so an empty container doesn't block clicks on your game.
 
 ## Show mid-roll ads between levels
 
@@ -246,6 +328,9 @@ For Reward Video, `onRewardGranted` fires when the ad starts playing, not when t
 
 Games that break these rules won't be approved for ads:
 
+* Keep banners in a fixed spot, such as the top, bottom, or side of the screen.
+* Don't hide a banner so players never see it, for example with `display: none`, zero opacity, or by moving it off screen. A banner doesn't have to stay in view at all times.
+* Don't enlarge a banner to cover the whole page.
 * Don't encourage players to click ads. For example, don't offer rewards for clicking an ad, or place buttons where players might click an ad by mistake.
 * Don't require players to turn off their ad blocker to play.
 
@@ -253,6 +338,7 @@ Games that break these rules won't be approved for ads:
 
 Ads appear only when your game runs on VIVERSE. Upload a build to VIVERSE, open it with the preview in VIVERSE Studio, then check each item below.
 
+* Banner ads appear in their fixed spot, at a size that fits the screen, and don't cover game controls.
 * Mid-roll ads appear between levels and never at game start.
 * A mid-roll ad requested within 30 seconds of the last one triggers `onAdError`, and the game carries on.
 * Gameplay, input, music, and sound effects stop during every ad and resume afterward.
@@ -264,14 +350,15 @@ When everything works, submit your game for review before you make it public.
 
 ## API reference
 
-These are the fullscreen methods and callbacks this page uses. Call every method on `window.ViverseAdSDK` after `init()` resolves. Only one ad can show at a time, apart from banner ads.
+These are the methods and callbacks this page uses. Call every method on `window.ViverseAdSDK` after `init()` resolves. Only one ad can show at a time, apart from banner ads.
 
 | Method                       | Callbacks                                                                        | Returns           |
 | ---------------------------- | -------------------------------------------------------------------------------- | ----------------- |
 | `init({ appId })`            | None. Returns a promise.                                                         | `Promise`         |
+| `showBanner(elementId, options)` | `onAdReady`, `onAdError(error)`. Also takes `size` or `sizeMapping`.         | `BannerAd`        |
 | `showOverlay(options)`       | `onAdReady`, `onBreakStart`, `onBreakEnd`, `onAdError(error)`                    | `OverlayAd`       |
 | `showVideo(options)`         | `onBreakStart`, `onBreakEnd(skipped)`, `onAdError(error)`                        | `VideoAd`         |
 | `showRewardOverlay(options)` | `onAdReady`, `onBreakStart`, `onRewardGranted`, `onBreakEnd`, `onAdError(error)` | `RewardOverlayAd` |
 | `showRewardVideo(options)`   | `onBreakStart`, `onRewardGranted`, `onBreakEnd(skipped)`, `onAdError(error)`     | `RewardVideoAd`   |
 
-All callbacks are optional, and when VIVERSE skips an ad, some or all of them don't fire. `onAdReady` fires when the ad has loaded, just before it displays.
+All callbacks are optional, and when VIVERSE skips an ad, some or all of them don't fire. `onAdReady` fires when the ad has loaded, just before it displays. Call `destroy()` on a `BannerAd` to remove the banner.
