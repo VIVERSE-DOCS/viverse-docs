@@ -32,13 +32,13 @@ You need:
 
 The SDK supports five ad formats. Banner ads stay on screen while the game runs. Mid-roll ads are the Overlay and Video formats, and rewarded ads are the Reward Overlay and Reward Video formats.
 
-| Format         | Type                                             | Who starts it             | Method                |
-| -------------- | ------------------------------------------------ | ------------------------- | --------------------- |
+| Format         | Type                                               | Who starts it             | Method                |
+| -------------- | -------------------------------------------------- | ------------------------- | --------------------- |
 | Banner         | Display ad in a fixed spot; doesn't pause the game | Your game                 | `showBanner()`        |
-| Overlay        | Mid-roll, full-screen interstitial               | Your game, between levels | `showOverlay()`       |
-| Video          | Mid-roll, video interstitial                     | Your game, between levels | `showVideo()`         |
-| Reward Overlay | Rewarded, full-screen, 15s video, image, or text | The player, from a button | `showRewardOverlay()` |
-| Reward Video   | Rewarded, 60s video                              | The player, from a button | `showRewardVideo()`   |
+| Overlay        | Mid-roll, full-screen interstitial                 | Your game, between levels | `showOverlay()`       |
+| Video          | Mid-roll, video interstitial                       | Your game, between levels | `showVideo()`         |
+| Reward Overlay | Rewarded, full-screen, 15s video, image, or text   | The player, from a button | `showRewardOverlay()` |
+| Reward Video   | Rewarded, 60s video                                | The player, from a button | `showRewardVideo()`   |
 
 ## Set up the SDK
 
@@ -109,7 +109,7 @@ Overlay, Video, and both rewarded formats cover the screen, so your game must st
 | `onBreakEnd`   | Resume everything you paused.                                           |
 | `onAdError`    | Resume everything you paused, and let the game continue.                |
 
-Pause in `onBreakStart`, not when you call a `show` method. Some players never see an ad, and for them `onBreakStart` doesn't fire, so a game that pauses early stays paused. See [Players who don't see ads](#players-who-dont-see-ads).
+Pause in `onBreakStart`, not when you call a `show` method. Some players never see an ad, and for them `onBreakStart` doesn't fire, so a game that pauses early stays paused. See [Players who don't see ads](javascript-ads.md#players-who-dont-see-ads).
 
 Resume in both `onBreakEnd` and `onAdError`. `onAdError` fires instead of an ad when no ad is available, during the mid-roll cooldown, or while another ad is still running, and it can fire before `onBreakStart`. Make your pause and resume functions safe to call more than once.
 
@@ -137,9 +137,9 @@ Never block gameplay because an ad failed. Ad blockers, network errors, and empt
 
 Depending on the player's account and the world's settings, such as VIVERSE Plus membership or Kids Mode, VIVERSE may skip some or all ads. When it skips an ad, the callbacks work differently.
 
-| Format                        | What happens when VIVERSE skips the ad                                                                 |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Banner, Overlay, and Video    | Nothing is shown, and no callbacks fire.                                                               |
+| Format                          | What happens when VIVERSE skips the ad                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Banner, Overlay, and Video      | Nothing is shown, and no callbacks fire.                                                                                             |
 | Reward Overlay and Reward Video | The ad may play as usual, or be skipped. When it's skipped, only `onRewardGranted` fires, and the player gets the reward right away. |
 
 Your game must never wait for a callback before it continues. Pause only in `onBreakStart`, and make sure the game returns to normal after `onRewardGranted` even when `onBreakStart` and `onBreakEnd` never fire.
@@ -347,18 +347,22 @@ Games that break these rules won't be approved for ads:
 * Don't enlarge a banner to cover the whole page.
 * Don't encourage players to click ads. For example, don't offer rewards for clicking an ad, or place buttons where players might click an ad by mistake.
 * Don't require players to turn off their ad blocker to play.
-* Don't set or change ad targeting values. Changing them violates the VIVERSE Ads Terms of Use. See [Ad targeting and privacy](#ad-targeting-and-privacy).
+* Don't set or change ad targeting values. Changing them violates the VIVERSE Ads Terms of Use. See [Ad targeting and privacy](javascript-ads.md#ad-targeting-and-privacy).
 
 ### Ad targeting and privacy
 
 The SDK sets every ad request's targeting values for you, so you don't pass them in your code. The only one you control is whether your world is tagged Kids Friendly.
 
-| Value                                                    | How VIVERSE sets it                                                                                                                                  |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `is_kids_friendly`                                       | From the Kids Friendly tag in your world's settings in VIVERSE Studio, which the SDK reads when it requests an ad. Worlds without the tag are `false`. Tag your world accurately. |
+| Value                                                         | How VIVERSE sets it                                                                                                                                                                                                                      |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `is_kids_friendly`                                            | From the Kids Friendly tag in your world's settings in VIVERSE Studio, which the SDK reads when it requests an ad. Worlds without the tag are `false`. Tag your world accurately.                                                        |
 | `non_personalized`, `restrict_data_processing`, `limited_ads` | For each player, from their consent and privacy settings. They're `false` when the player has accepted advertising cookies, and `true` when the player has rejected them or their consent isn't available, such as in an in-app browser. |
 
 ## Test your integration
+
+{% hint style="danger" %}
+Ads shown during preview and testing are live ads, but will not count toward your earnings. Please refrain from repeated clicks when testing as this may be flagged as invalid traffic.
+{% endhint %}
 
 Ads appear only when your game runs on VIVERSE. Upload a build to VIVERSE, open it with the preview in VIVERSE Studio, then check each item below.
 
@@ -377,13 +381,13 @@ When everything works, submit your game for review before you make it public.
 
 These are the methods and callbacks this page uses. Call every method on `window.ViverseAdSDK` after `init()` resolves. Only one ad can show at a time, apart from banner ads.
 
-| Method                       | Callbacks                                                                        | Returns           |
-| ---------------------------- | -------------------------------------------------------------------------------- | ----------------- |
-| `init({ appId })`            | None. Returns a promise.                                                         | `Promise`         |
-| `showBanner(elementId, options)` | `onAdReady`, `onAdError(error)`. Also takes `size` or `sizeMapping`.         | `BannerAd`        |
-| `showOverlay(options)`       | `onAdReady`, `onBreakStart`, `onBreakEnd`, `onAdError(error)`                    | `OverlayAd`       |
-| `showVideo(options)`         | `onBreakStart`, `onBreakEnd(skipped)`, `onAdError(error)`                        | `VideoAd`         |
-| `showRewardOverlay(options)` | `onAdReady`, `onBreakStart`, `onRewardGranted`, `onBreakEnd`, `onAdError(error)` | `RewardOverlayAd` |
-| `showRewardVideo(options)`   | `onBreakStart`, `onRewardGranted`, `onBreakEnd(skipped)`, `onAdError(error)`     | `RewardVideoAd`   |
+| Method                           | Callbacks                                                                        | Returns           |
+| -------------------------------- | -------------------------------------------------------------------------------- | ----------------- |
+| `init({ appId })`                | None. Returns a promise.                                                         | `Promise`         |
+| `showBanner(elementId, options)` | `onAdReady`, `onAdError(error)`. Also takes `size` or `sizeMapping`.             | `BannerAd`        |
+| `showOverlay(options)`           | `onAdReady`, `onBreakStart`, `onBreakEnd`, `onAdError(error)`                    | `OverlayAd`       |
+| `showVideo(options)`             | `onBreakStart`, `onBreakEnd(skipped)`, `onAdError(error)`                        | `VideoAd`         |
+| `showRewardOverlay(options)`     | `onAdReady`, `onBreakStart`, `onRewardGranted`, `onBreakEnd`, `onAdError(error)` | `RewardOverlayAd` |
+| `showRewardVideo(options)`       | `onBreakStart`, `onRewardGranted`, `onBreakEnd(skipped)`, `onAdError(error)`     | `RewardVideoAd`   |
 
 All callbacks are optional, and when VIVERSE skips an ad, some or all of them don't fire. `onAdReady` fires when the ad has loaded, just before it displays. Call `destroy()` on a `BannerAd` to remove the banner.
