@@ -1,8 +1,8 @@
 ---
 description: >-
   Overview of the VIVERSE Studio creator dashboard. Covers channel analytics on
-  the Dashboard, Partner Program information, and content management for
-  experiences, games, and videos.
+  the Dashboard, Partner Program information, content management for
+  experiences, games, and videos, and Content Analytics for each title.
 ---
 
 # VIVERSE Studio
@@ -164,6 +164,52 @@ The **Videos** tab is active when the tab label is highlighted. This view shows 
 | ----- | ------------------- | --------------------------------------------------------- |
 | A     | Videos tab          | Indicates the Videos filter is active.                    |
 | B     | Videos content list | Shows all video content available in your Studio account. |
+
+***
+
+## Content Analytics
+
+The **Content Analytics** page shows how players engage with one game or experience at a time: how long they play, whether they come back, and what they do. Use **All**, **Experiences**, or **Games** to filter your content, then choose a title and a date range.
+
+{% hint style="info" %}
+This page needs the VIVERSE Analytics SDK. Until your content sends events through the SDK, you see a preview with sample data. To set it up, see the [Analytics SDK](https://app.gitbook.com/s/StEZJb1cl50eSxquMjc5/javascript/analytics-sdk) guide in Developer Tools.
+{% endhint %}
+
+The numbers on this page can differ from your verified views, for example because some players use ad blockers. Payouts and leaderboards use verified data only.
+
+### Next-day return rate
+
+The percentage of new players who came back the day after they first played. The chart shows how the rate changed over your date range.
+
+<figure><img src=".gitbook/assets/690a9340-f4bf-46ab-b004-3b7c7e0664d2.png" alt="Next-day return rate of 8.3% beside a chart of the daily rate"><figcaption><p>Next-day return rate</p></figcaption></figure>
+
+### Engagement and retention
+
+<figure><img src=".gitbook/assets/preview.webp" alt="Engagement metrics above a retention table with D1, D7, and D30 columns"><figcaption><p>Engagement metrics and the Retention table</p></figcaption></figure>
+
+| Section | Description |
+| --- | --- |
+| SDK-tracked sessions | The number of play sessions the Analytics SDK recorded. A session ends after 30 minutes without activity, or after 24 hours. A player who comes back later starts a new session. |
+| Avg session length | The average time from the first to the last activity in a session. |
+| Avg first interaction | The average time until a player first interacts in a session. Lower is better. |
+| Retention | The percentage of players who started another session exactly 1 day (**D1**), 7 days (**D7**), or 30 days (**D30**) after their first one. Each row is a cohort: the players who first played on that date. |
+
+The percentage beside each engagement metric shows the change from the previous period.
+
+A dash (—) in the Retention table means the cohort is too recent to measure. Those cohorts are left out of the **All cohorts** rate.
+
+### Custom events
+
+This section lists the events you track with the Analytics SDK, such as `level_complete`, and how many times each one happened in your date range.
+
+<figure><img src=".gitbook/assets/5810fe07-f42f-4e68-b2eb-af58972fdd09.png" alt="A list of custom events with counts, beside the property values for the selected event"><figcaption><p>Custom events, with the details of the selected event</p></figcaption></figure>
+
+Select an event to see its properties, then choose how to summarize them:
+
+* **Count** shows how many times each property value occurred.
+* **Avg** and **Sum** show the average or total of a property's numeric values, such as `score`. A dash (—) means the property has no numeric values.
+
+To choose which events to track, see [Track custom events](https://app.gitbook.com/s/StEZJb1cl50eSxquMjc5/javascript/analytics-sdk#track-custom-events).
 
 ***
 
