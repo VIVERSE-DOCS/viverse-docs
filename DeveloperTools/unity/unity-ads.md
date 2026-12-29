@@ -29,7 +29,7 @@ You need:
 
 * A Unity project with the **WebGL** build target.
 * A [VIVERSE App ID ](https://app.gitbook.com/s/4pMiThqqrBzfvP8uy5am/how-to-publish#option-2-create-an-experience-create-an-app-id)for your game.
-* The [VIVERSE Ad SDK Unity package](https://github.com/VIVERSE-DOCS/viverse-docs/blob/main/samples/VADK_v0.0.9_prod.unitypackage), `VADK_v0.0.9_prod.unitypackage`.
+* The [VIVERSE Ad SDK Unity package](https://github.com/VIVERSE-DOCS/viverse-docs/raw/main/samples/VADK_v0.0.9_prod.unitypackage), `VADK_v0.0.9_prod.unitypackage`.
 
 ## Ad formats on this page
 
@@ -40,8 +40,8 @@ The SDK supports five ad formats. Banner ads stay on screen while the game runs.
 | Banner         | Display ad in a fixed spot; doesn't pause the game | Your game                 | `ShowBannerAsync()`        |
 | Overlay        | Mid-roll, full-screen interstitial                 | Your game, between levels | `ShowOverlayAsync()`       |
 | Video          | Mid-roll, video interstitial                       | Your game, between levels | `ShowVideoAsync()`         |
-| Reward Overlay | Rewarded, full-screen, 15s video, image, or text   | The player, from a button | `ShowRewardOverlayAsync()` |
-| Reward Video   | Rewarded, 60s video                                | The player, from a button | `ShowRewardVideoAsync()`   |
+| Reward Overlay | Rewarded, full-screen video, image, or text | The player, from a button | `ShowRewardOverlayAsync()` |
+| Reward Video   | Rewarded, full-screen video, up to 30s | The player, from a button | `ShowRewardVideoAsync()`   |
 
 ## Set up the package
 
@@ -114,26 +114,52 @@ Resume in both `OnBreakEnd` and `OnError`. `OnError` fires instead of an ad when
 {% hint style="warning" %}
 **Don't wait for a `Show...Async` task**
 
-Each task completes when the ad is ready or starts. When VIVERSE skips an ad, the task never completes, so code that awaits it before continuing gets stuck. Drive your game from the events, and treat the task only as a way to catch request failures.
+A completed task doesn't mean the player saw an ad, and some tasks never complete:
+
+* **Overlay and Reward Overlay:** the task completes when the ad is ready. When VIVERSE skips the ad, the task never completes, so code that awaits it gets stuck.
+* **Video and Reward Video:** `OnReady` fires and the task completes as soon as the request is accepted, before an ad has loaded, and even when VIVERSE skips the ad. Later failures arrive only through `OnError`, not the task.
+
+Drive your game from the events, and treat the task only as a way to catch early request failures.
 {% endhint %}
 
 The `AdBreakManager` component below handles pausing and rewards for the rest of this page. It pauses with `Time.timeScale` and `AudioListener.pause`; replace those with your game's own pause logic if you have it.
 
+The component stays loaded when the scene changes. If it were destroyed with its scene while an ad was playing, it would never receive `OnBreakEnd`, so `Time.timeScale` would stay at `0` and your audio would stay paused. Add it to one root GameObject in your first scene, and call it from any scene through `AdBreakManager.Instance`.
+
 ```csharp
 // VIVERSE Ad SDK 0.0.9 — Unity C#
 using System;
+using System.Collections;
 using System.Threading.Tasks;
 using UnityEngine;
 using ViverseAdSDK;
 
 public class AdBreakManager : MonoBehaviour
 {
+    public static AdBreakManager Instance { get; private set; }
+
+    private const float AdWaitSeconds = 10f;
+
     private bool _paused;
     private float _timeScaleBeforeAd = 1f;
     private Action _pendingReward;
+    private Action _onRewardFinished;
+    private Coroutine _rewardWait;
+
+    private void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject); // keep the first one
+            return;
+        }
+        Instance = this;
+        DontDestroyOnLoad(gameObject); // keep running when the scene changes
+    }
 
     private void Start()
     {
+        if (Instance != this) return;
         var ads = ViverseAdsFullscreenClient.Instance;
         ads.OnBreakStart    += HandleBreakStart;
         ads.OnBreakEnd      += HandleBreakEnd;
@@ -143,6 +169,8 @@ public class AdBreakManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (Instance != this) return;
+        Instance = null;
         var ads = ViverseAdsFullscreenClient.Instance;
         if (ads == null) return;
         ads.OnBreakStart    -= HandleBreakStart;
@@ -154,22 +182,42 @@ public class AdBreakManager : MonoBehaviour
     private bool AdsReady =>
         ViverseAdsClient.Instance != null && ViverseAdsClient.Instance.IsInitialized;
 
-    private void HandleBreakStart(FullscreenAdHandle handle) => PauseForAd();
+    private static bool IsRewarded(FullscreenAdHandle handle) =>
+        handle.Format == FullscreenAdFormat.RewardOverlay ||
+        handle.Format == FullscreenAdFormat.RewardVideo;
 
-    private void HandleBreakEnd(FullscreenAdHandle handle, bool skipped) => ResumeAfterAd();
+    private void HandleBreakStart(FullscreenAdHandle handle)
+    {
+        StopRewardWait();
+        PauseForAd();
+    }
+
+    private void HandleBreakEnd(FullscreenAdHandle handle, bool skipped)
+    {
+        ResumeAfterAd();
+        if (IsRewarded(handle)) FinishRewardedAd();
+    }
 
     private void HandleError(FullscreenAdHandle handle, string message)
     {
         ResumeAfterAd();
         Debug.LogWarning($"Ad not shown ({handle.Format}): {message}");
+        if (!IsRewarded(handle)) return;
 
-        // No Reward Video and no reward granted yet: try a Reward Overlay instead.
-        if (handle.Format == FullscreenAdFormat.RewardVideo && _pendingReward != null)
+        // No Reward Video, and the player is still waiting: try a Reward Overlay instead.
+        if (handle.Format == FullscreenAdFormat.RewardVideo && _pendingReward != null && _rewardWait != null)
+        {
+            StartRewardWait();
             ObserveRequest(ViverseAdsFullscreenClient.Instance.ShowRewardOverlayAsync());
+            return;
+        }
+
+        _pendingReward = null;
+        FinishRewardedAd();
     }
 
-    // Observes a request without waiting on it. If VIVERSE skips the ad,
-    // the task never completes, and nothing here blocks the game.
+    // Observes a request without waiting on it, so nothing here blocks the game
+    // if the task never completes.
     private static async void ObserveRequest(Task<FullscreenAdHandle> request)
     {
         try { await request; }
@@ -199,7 +247,7 @@ public class AdBreakManager : MonoBehaviour
 ```
 
 {% hint style="warning" %}
-Never block gameplay because an ad failed. Ad blockers, network errors, and empty ad inventory all arrive as `OnError`. Your game must continue normally in every case.
+Never block gameplay because an ad failed. Ad blockers, network errors, and empty ad inventory usually arrive as `OnError`. Sometimes nothing fires at all, for example when an ad blocker stops only some of the ad scripts. Your game must continue normally in every case.
 {% endhint %}
 
 ## Players who don't see ads
@@ -208,9 +256,11 @@ Depending on the player's account and the world's settings, such as VIVERSE Plus
 
 | Format                          | What happens when VIVERSE skips the ad                                                                                                 |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Banner                          | Nothing is shown, no events fire, and the `ShowBannerAsync` task never completes. See [Show banner ads](unity-ads.md#show-banner-ads). |
-| Overlay and Video               | Nothing is shown, no events fire, and the `Show...Async` task never completes.                                                         |
-| Reward Overlay and Reward Video | The ad may play as usual, or be skipped. When it's skipped, only `OnRewardGranted` fires, and the player gets the reward right away.   |
+| Banner | Nothing is shown, no events fire, and the `ShowBannerAsync` task never completes. The SDK hides the banner's container, so it doesn't block clicks. See [Show banner ads](unity-ads.md#show-banner-ads). |
+| Overlay | Nothing is shown, no events fire, and the task never completes. |
+| Video | Nothing is shown. `OnReady` fires and the task completes, but no other events follow. |
+| Reward Overlay | The ad may play as usual, or be skipped. When it's skipped, only `OnRewardGranted` fires, the player gets the reward right away, and the task never completes. |
+| Reward Video | The ad may play as usual, or be skipped. When it's skipped, only `OnReady` and `OnRewardGranted` fire, the player gets the reward right away, and the task completes. |
 
 Your game must never wait for an event or a task before it continues. Pause only in `OnBreakStart`, and make sure the game returns to normal after `OnRewardGranted` even when `OnBreakStart` and `OnBreakEnd` never fire.
 
@@ -236,7 +286,9 @@ A banner ad sits in a fixed spot on the screen, such as the top, bottom, or side
 
 `BannerAnchor` sets the position: `TopLeft`, `Top`, `TopRight`, `MiddleLeft`, `Middle`, `MiddleRight`, `BottomLeft`, `Bottom`, or `BottomRight`.
 
-The `BannerManager` component below shows one banner and removes it when you're done. Like the fullscreen methods, `ShowBannerAsync` returns a task that never completes when VIVERSE skips the ad, so the component gets the banner's ID from the `OnBannerReady` event instead of awaiting the task.
+The `BannerManager` component below shows one banner and removes it when you're done. The `ShowBannerAsync` task never completes when VIVERSE skips the ad, so the component gets the banner's ID from the `OnBannerReady` event instead of awaiting the task.
+
+Like `AdBreakManager`, this component stays loaded when the scene changes. The banner itself stays on screen until you remove it, and removing it needs the ID that this component stores. If the component were destroyed with its scene, you couldn't remove the banner. Add it to its own root GameObject in your first scene.
 
 ```csharp
 // VIVERSE Ad SDK 0.0.9 — Unity C#
@@ -247,11 +299,26 @@ using ViverseAdSDK;
 
 public class BannerManager : MonoBehaviour
 {
+    public static BannerManager Instance { get; private set; }
+
     private bool _requested;
+    private bool _hideWhenReady;
     private string _bannerId;
+
+    private void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject); // keep the first one
+            return;
+        }
+        Instance = this;
+        DontDestroyOnLoad(gameObject); // keep running when the scene changes
+    }
 
     private void Start()
     {
+        if (Instance != this) return;
         var banners = ViverseAdsBannerClient.Instance;
         banners.OnBannerReady += HandleBannerReady;
         banners.OnBannerError += HandleBannerError;
@@ -259,6 +326,8 @@ public class BannerManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (Instance != this) return;
+        Instance = null;
         var banners = ViverseAdsBannerClient.Instance;
         if (banners == null) return;
         banners.OnBannerReady -= HandleBannerReady;
@@ -267,6 +336,7 @@ public class BannerManager : MonoBehaviour
 
     public void ShowBanner()
     {
+        _hideWhenReady = false; // cancel any earlier hide request
         if (_requested) return; // one banner at a time
         if (ViverseAdsClient.Instance == null || !ViverseAdsClient.Instance.IsInitialized) return;
         _requested = true;
@@ -284,16 +354,31 @@ public class BannerManager : MonoBehaviour
 
     public void HideBanner()
     {
-        if (_bannerId == null) return;
-        ViverseAdsBannerClient.Instance.HideBanner(_bannerId);
+        if (!_requested) return;
+        if (_bannerId == null)
+        {
+            _hideWhenReady = true; // still loading: remove it in HandleBannerReady
+            return;
+        }
+
+        string bannerId = _bannerId;
         _bannerId = null;
         _requested = false;
+        ViverseAdsBannerClient.Instance.HideBanner(bannerId);
     }
 
-    private void HandleBannerReady(string bannerId) => _bannerId = bannerId;
+    private void HandleBannerReady(string bannerId)
+    {
+        _bannerId = bannerId;
+        if (!_hideWhenReady) return;
+        _hideWhenReady = false;
+        HideBanner();
+    }
 
     private void HandleBannerError(string bannerId, string message)
     {
+        _bannerId = null;
+        _hideWhenReady = false;
         _requested = false; // the package removed the failed banner
         Debug.LogWarning($"Banner ad not shown: {message}");
     }
@@ -306,19 +391,21 @@ public class BannerManager : MonoBehaviour
 }
 ```
 
-Call `bannerManager.ShowBanner()` when the banner should appear, such as on your main menu, and `bannerManager.HideBanner()` when it should go.
+Call `BannerManager.Instance.ShowBanner()` when the banner should appear, such as on your main menu, and `BannerManager.Instance.HideBanner()` when it should go. If you hide the banner while it's still loading, the component removes it as soon as it's ready.
 
 {% hint style="warning" %}
 **Keep banners away from game controls**
 
-The package reserves the banner's area on screen as soon as you call `ShowBannerAsync`. For players who don't see ads, that area stays empty but still blocks clicks and taps. Anchor banners where your game has no buttons or touch controls, such as a menu screen's margin.
+The package reserves the banner's area on screen as soon as you call `ShowBannerAsync`, and that area blocks clicks and taps on your game. For players who don't see ads, the SDK then hides the container by setting it to `display: none`, so it no longer blocks anything. Anchor banners where your game has no buttons or touch controls, such as a menu screen's margin.
 {% endhint %}
 
 ## Show mid-roll ads between levels
 
 Show Overlay or Video ads at natural breaks, such as after a level ends and before the next one loads. Don't show one when the game first starts, before the player has played anything.
 
-Overlay and Video share a 30-second cooldown, and the SDK enforces it for you. If you call either one during the cooldown, or while another ad is running, `OnError` fires and your game carries on. You don't need your own cooldown timer. Add this method to `AdBreakManager`.
+Overlay and Video share a 30-second cooldown, and the SDK enforces it for you. If you call either one during the cooldown, or while another ad is running, `OnError` fires and your game carries on. You don't need your own cooldown timer.
+
+The cooldown starts when VIVERSE accepts a request, even if no ad is returned. For example, if a Video request finds no ad, an Overlay requested right after it is rejected too. Rewarded ads don't use this cooldown. Add this method to `AdBreakManager`.
 
 ```csharp
 public void ShowMidrollAd(bool video = false)
@@ -330,7 +417,7 @@ public void ShowMidrollAd(bool video = false)
 }
 ```
 
-Call it from your level flow, for example `adBreakManager.ShowMidrollAd();` when a level is complete, then continue loading the next level. `OnBreakEnd` passes a `skipped` value for Video if you want to log whether the player skipped.
+Call it from your level flow, for example `AdBreakManager.Instance.ShowMidrollAd();` when a level is complete, then continue loading the next level. This is safe because `AdBreakManager` stays loaded and resumes the game when the ad ends, even if the scene has changed. `OnBreakEnd` passes a `skipped` value for Video if you want to log whether the player skipped.
 
 ## Show rewarded ads
 
@@ -344,11 +431,18 @@ Add these methods to `AdBreakManager`.
 
 ```csharp
 // video: true requests a Reward Video first, with a Reward Overlay fallback.
-public void ShowRewardedAd(Action grantReward, bool video = true)
+// onFinished runs once, when the player can ask for another ad.
+public void ShowRewardedAd(Action grantReward, Action onFinished = null, bool video = true)
 {
-    if (!AdsReady) return;
+    if (!AdsReady)
+    {
+        onFinished?.Invoke();
+        return;
+    }
 
     _pendingReward = grantReward;
+    _onRewardFinished = onFinished;
+    StartRewardWait();
 
     var fullscreen = ViverseAdsFullscreenClient.Instance;
     ObserveRequest(video ? fullscreen.ShowRewardVideoAsync() : fullscreen.ShowRewardOverlayAsync());
@@ -356,20 +450,53 @@ public void ShowRewardedAd(Action grantReward, bool video = true)
 
 private void HandleRewardGranted(FullscreenAdHandle handle, float amount, string type)
 {
-    if (handle.Format != FullscreenAdFormat.RewardOverlay &&
-        handle.Format != FullscreenAdFormat.RewardVideo) return;
+    if (!IsRewarded(handle)) return;
 
     var grant = _pendingReward;
     _pendingReward = null; // grant once per ad
     grant?.Invoke();
+    if (!_paused) FinishRewardedAd(); // skipped ads have no OnBreakEnd
+}
+
+private void FinishRewardedAd()
+{
+    StopRewardWait();
+    var finished = _onRewardFinished;
+    _onRewardFinished = null;
+    finished?.Invoke();
+}
+
+// Some ad blockers stop every event, so don't wait forever for an ad to start.
+private void StartRewardWait()
+{
+    StopRewardWait();
+    _rewardWait = StartCoroutine(RewardWait());
+}
+
+private void StopRewardWait()
+{
+    if (_rewardWait != null) StopCoroutine(_rewardWait);
+    _rewardWait = null;
+}
+
+private IEnumerator RewardWait()
+{
+    yield return new WaitForSecondsRealtime(AdWaitSeconds);
+    _rewardWait = null;
+    FinishRewardedAd();
 }
 ```
 
-Connect it to a UI button. For example, on a Game Over screen:
+Connect it to a UI button, and disable the button while a request is in progress. For example, on a Game Over screen:
 
 ```csharp
 reviveButton.onClick.AddListener(() =>
-    adBreakManager.ShowRewardedAd(() => player.Revive()));
+{
+    reviveButton.interactable = false;
+    AdBreakManager.Instance.ShowRewardedAd(
+        () => player.Revive(),
+        () => { if (reviveButton != null) reviveButton.interactable = true; });
+});
 ```
 
 Decide what the reward is in your own game code. Don't rely on the `amount` and `type` arguments of `OnRewardGranted` to set its value.
@@ -404,7 +531,7 @@ The SDK sets every ad request's targeting values for you, so you don't pass them
 | Value                                                         | How VIVERSE sets it                                                                                                                                                                                                                      |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `is_kids_friendly`                                            | From the Kids Friendly tag in your world's settings in VIVERSE Studio, which the SDK reads when it requests an ad. Worlds without the tag are `false`. Tag your world accurately.                                                        |
-| `non_personalized`, `restrict_data_processing`, `limited_ads` | For each player, from their consent and privacy settings. They're `false` when the player has accepted advertising cookies, and `true` when the player has rejected them or their consent isn't available, such as in an in-app browser. |
+| `non_personalized`, `restrict_data_processing`, `limited_ads` | For each player, from their consent and privacy settings. All three are `true` when the player has rejected advertising cookies, when their consent isn't available, such as in an in-app browser, or when Global Privacy Control is on, even if they accepted cookies. When a US player has opted out of the sale or sharing of their data, `non_personalized` and `restrict_data_processing` are `true`. Otherwise, all three are `false` for players who accepted advertising cookies. |
 
 ## Test your integration
 
@@ -425,6 +552,9 @@ To see real ads, build for WebGL, [upload your game to VIVERSE](https://docs.viv
 * The game keeps running when an ad fails. To test this, turn on an ad blocker.
 * Rewarded ads start only from a player action, and each ad grants its reward once.
 * When a Reward Video request fails, a Reward Overlay is requested instead.
+* The rewarded ad button is disabled while a request is in progress, and works again afterward.
+* The game resumes, with audio, when a mid-roll ad ends after the next scene has loaded.
+* A banner that you hide while it's still loading doesn't appear later.
 * The game never gets stuck waiting for an event or a task, including when an ad is skipped.
 
 When everything works, submit your game for review before you make it public.
@@ -454,7 +584,7 @@ These are the members this page uses. All of them are in the `ViverseAdSDK` name
 | `OnBannerError(string bannerId, string message)` | Raised when the banner fails to load or show.    |
 | `OnBannerClosed(string bannerId)`                | Raised when a banner is removed.                 |
 
-`BannerOptions` has four fields: `Size` (default `MediumRectangle_300x250`), `Anchor` (default `Bottom`), `MarginPx`, the gap from the anchor edge in pixels (default `0`), and `ZIndex` (default `9999`). `ShowBannerAsync` completes when the banner is ready, faults when it fails, and never completes when VIVERSE skips the ad. `BannerHandle.BannerId` is the ID to pass to `HideBanner`.
+`BannerOptions` has four fields: `Size` (default `MediumRectangle_300x250`), `Anchor` (default `Bottom`), `MarginPx`, the gap from the anchor edge in pixels (default `0`), and `ZIndex` (default `9999`). `ShowBannerAsync` completes when the banner is ready, faults when it fails, and never completes when VIVERSE skips the ad, which also hides the banner's container. `BannerHandle.BannerId` is the ID to pass to `HideBanner`.
 
 ### ViverseAdsFullscreenClient
 
@@ -465,10 +595,12 @@ These are the members this page uses. All of them are in the `ViverseAdSDK` name
 | `ShowVideoAsync()`                                               | Requests a Video ad. Returns `Task<FullscreenAdHandle>`.          |
 | `ShowRewardOverlayAsync()`                                       | Requests a Reward Overlay ad. Returns `Task<FullscreenAdHandle>`. |
 | `ShowRewardVideoAsync()`                                         | Requests a Reward Video ad. Returns `Task<FullscreenAdHandle>`.   |
-| `OnReady(FullscreenAdHandle)`                                    | Raised when the ad has loaded.                                    |
+| `OnReady(FullscreenAdHandle)` | Overlay and Reward Overlay: raised when the ad has loaded. Video and Reward Video: raised when the request is accepted, before an ad has loaded. |
 | `OnBreakStart(FullscreenAdHandle)`                               | Raised when the ad starts. Pause your game.                       |
 | `OnBreakEnd(FullscreenAdHandle, bool skipped)`                   | Raised when the ad ends. Resume your game.                        |
 | `OnRewardGranted(FullscreenAdHandle, float amount, string type)` | Raised when the player earns the reward. Grant it here.           |
 | `OnError(FullscreenAdHandle, string message)`                    | Raised when the ad fails or isn't available. Resume your game.    |
 
-Each `Show...Async` task completes when the ad is ready or starts, faults with an exception when the request fails, and never completes when VIVERSE skips the ad. `FullscreenAdHandle` has a `RequestId` and a `Format` (`Overlay`, `Video`, `RewardOverlay`, or `RewardVideo`). Events fire for every request, so check `handle.Format` or `handle.RequestId` when you need to tell ads apart.
+For Overlay and Reward Overlay, the `Show...Async` task completes when the ad is ready, faults with an exception when the request fails, and never completes when VIVERSE skips the ad. For Video and Reward Video, the task completes when the request is accepted, including when VIVERSE skips the ad, and later failures arrive only through `OnError`.
+
+`FullscreenAdHandle` has a `RequestId` and a `Format` (`Overlay`, `Video`, `RewardOverlay`, or `RewardVideo`). Events fire for every request, so check `handle.Format` or `handle.RequestId` when you need to tell ads apart.
