@@ -37,8 +37,8 @@ The SDK supports five ad formats. Banner ads stay on screen while the game runs.
 | Banner         | Display ad in a fixed spot; doesn't pause the game | Your game                 | `showBanner()`        |
 | Overlay        | Mid-roll, full-screen interstitial                 | Your game, between levels | `showOverlay()`       |
 | Video          | Mid-roll, video interstitial                       | Your game, between levels | `showVideo()`         |
-| Reward Overlay | Rewarded, full-screen, 15s video, image, or text   | The player, from a button | `showRewardOverlay()` |
-| Reward Video   | Rewarded, 60s video                                | The player, from a button | `showRewardVideo()`   |
+| Reward Overlay | Rewarded, full-screen video, image, or text | The player, from a button | `showRewardOverlay()` |
+| Reward Video   | Rewarded, full-screen video, up to 30s | The player, from a button | `showRewardVideo()`   |
 
 ## Set up the SDK
 
@@ -73,7 +73,12 @@ function loadViverseAdSDK() {
   });
 }
 
-await loadViverseAdSDK();
+try {
+  await loadViverseAdSDK();
+} catch (error) {
+  // The script was blocked or didn't load. Keep the game playable without ads.
+  console.error('VIVERSE Ad SDK failed to load:', error);
+}
 ```
 
 </details>
@@ -130,7 +135,7 @@ function resumeAfterAd() {
 ```
 
 {% hint style="warning" %}
-Never block gameplay because an ad failed. Ad blockers, network errors, and empty ad inventory all arrive as `onAdError`. Your game must continue normally in every case.
+Never block gameplay because an ad failed. Ad blockers, network errors, and empty ad inventory usually arrive as `onAdError`. Sometimes nothing fires at all, for example when an ad blocker stops only some of the ad scripts. Your game must continue normally in every case.
 {% endhint %}
 
 ## Players who don't see ads
@@ -139,7 +144,8 @@ Depending on the player's account and the world's settings, such as VIVERSE Plus
 
 | Format                          | What happens when VIVERSE skips the ad                                                                                               |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Banner, Overlay, and Video      | Nothing is shown, and no callbacks fire.                                                                                             |
+| Banner | Nothing is shown, no callbacks fire, and the SDK hides the banner's container with `display: none`. |
+| Overlay and Video | Nothing is shown, and no callbacks fire. |
 | Reward Overlay and Reward Video | The ad may play as usual, or be skipped. When it's skipped, only `onRewardGranted` fires, and the player gets the reward right away. |
 
 Your game must never wait for a callback before it continues. Pause only in `onBreakStart`, and make sure the game returns to normal after `onRewardGranted` even when `onBreakStart` and `onBreakEnd` never fire.
@@ -233,13 +239,15 @@ function hideBannerAd() {
 {% endstep %}
 {% endstepper %}
 
-Players who don't see ads get no banner and no callbacks, so the container stays empty. Keep the container's size unset so an empty container doesn't block clicks on your game.
+For players who don't see ads, the SDK hides the container by setting it to `display: none`, and no callbacks fire. The container takes up no space and doesn't block clicks. If you reuse the same element for something else, set its `display` value yourself.
 
 ## Show mid-roll ads between levels
 
 Show Overlay or Video ads at natural breaks, such as after a level ends and before the next one loads. Don't show one when the game first starts, before the player has played anything.
 
 Overlay and Video share a 30-second cooldown, and the SDK enforces it for you. If you call either one during the cooldown, or while another ad is running, the SDK calls `onAdError` and your game carries on. You don't need your own cooldown timer.
+
+The cooldown starts when VIVERSE accepts a request, even if no ad is returned. For example, if a Video request finds no ad, an Overlay requested right after it is rejected too. Rewarded ads don't use this cooldown.
 
 ```javascript
 function showMidrollAd({ video = false } = {}) {
@@ -284,29 +292,56 @@ Grant the reward only inside `onRewardGranted`. Don't grant it in `onBreakEnd`, 
 
 Reward Video generally pays more than Reward Overlay, but fills less often. To get the most from each request, ask for a Reward Video first, and fall back to a Reward Overlay when the video request fails. The example below does this. Because the SDK doesn't yet report why a request failed, it falls back on any error.
 
+The example also reports when the request is finished, so you can disable the button while a request is in progress. Some ad blockers stop every callback, so it stops waiting after 10 seconds if no ad has started.
+
 ```javascript
-function showRewardedAd(grantReward) {
-  if (!adsReady) return;
+const AD_WAIT_MS = 10000;
+
+function showRewardedAd(grantReward, onFinished = () => {}) {
+  if (!adsReady) {
+    onFinished();
+    return;
+  }
+
   let rewarded = false;
+  let finished = false;
+  let waitTimer;
+
+  function finish() {
+    clearTimeout(waitTimer);
+    if (finished) return;
+    finished = true;
+    onFinished();
+  }
 
   function callbacks(onNoAd) {
     return {
-      onBreakStart: () => pauseForAd(),
+      onBreakStart: () => {
+        clearTimeout(waitTimer);
+        pauseForAd();
+      },
       onRewardGranted: () => {
         if (rewarded) return; // grant once
         rewarded = true;
         grantReward();
+        if (!paused) finish(); // skipped ads have no onBreakEnd
       },
-      onBreakEnd: () => resumeAfterAd(),
+      onBreakEnd: () => {
+        resumeAfterAd();
+        finish();
+      },
       onAdError: (error) => {
         resumeAfterAd();
         console.warn('Rewarded ad not shown:', error);
-        if (!rewarded) onNoAd();
+        if (rewarded || finished) finish(); // don't start another ad after giving up
+        else onNoAd();
       },
     };
   }
 
   function request(method, options) {
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(finish, AD_WAIT_MS);
     try {
       viverseAds[method](options);
     } catch (error) {
@@ -316,13 +351,21 @@ function showRewardedAd(grantReward) {
 
   // Try Reward Video first, then Reward Overlay.
   request('showRewardVideo', callbacks(() =>
-    request('showRewardOverlay', callbacks(() =>
-      showMessage('No ad is available right now. Try again later.')))));
+    request('showRewardOverlay', callbacks(() => {
+      showMessage('No ad is available right now. Try again later.');
+      finish();
+    }))));
 }
 
 // Example: wire the reward to a Game Over button
-document.getElementById('watch-ad-to-revive').addEventListener('click', () => {
-  showRewardedAd(() => revivePlayer());
+const reviveButton = document.getElementById('watch-ad-to-revive');
+
+reviveButton.addEventListener('click', () => {
+  reviveButton.disabled = true;
+  showRewardedAd(
+    () => revivePlayer(),
+    () => { reviveButton.disabled = false; },
+  );
 });
 ```
 
@@ -356,7 +399,7 @@ The SDK sets every ad request's targeting values for you, so you don't pass them
 | Value                                                         | How VIVERSE sets it                                                                                                                                                                                                                      |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `is_kids_friendly`                                            | From the Kids Friendly tag in your world's settings in VIVERSE Studio, which the SDK reads when it requests an ad. Worlds without the tag are `false`. Tag your world accurately.                                                        |
-| `non_personalized`, `restrict_data_processing`, `limited_ads` | For each player, from their consent and privacy settings. They're `false` when the player has accepted advertising cookies, and `true` when the player has rejected them or their consent isn't available, such as in an in-app browser. |
+| `non_personalized`, `restrict_data_processing`, `limited_ads` | For each player, from their consent and privacy settings. All three are `true` when the player has rejected advertising cookies, when their consent isn't available, such as in an in-app browser, or when Global Privacy Control is on, even if they accepted cookies. When a US player has opted out of the sale or sharing of their data, `non_personalized` and `restrict_data_processing` are `true`. Otherwise, all three are `false` for players who accepted advertising cookies. |
 
 ## Test your integration
 
@@ -373,6 +416,7 @@ Ads appear only when your game runs on VIVERSE. Upload a build to VIVERSE, open 
 * The game keeps running when an ad fails. To test this, turn on an ad blocker.
 * Rewarded ads start only from a player action, and each ad grants its reward once.
 * When a Reward Video request fails, a Reward Overlay is requested instead.
+* The rewarded ad button is disabled while a request is in progress, and works again afterward.
 * The game never gets stuck waiting for a callback, including when an ad is skipped.
 
 When everything works, submit your game for review before you make it public.
