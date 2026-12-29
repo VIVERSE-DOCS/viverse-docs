@@ -23,6 +23,7 @@
   * [PlayCanvas Login & Auth minimal example](javascript/javascript-login/playcanvas-login-and-auth-minimal-example.md)
   * [three.js Login & Auth minimal example](javascript/javascript-login/three.js-login-and-auth-minimal-example.md)
 * [Javascript ADS](javascript/javascript-ads.md)
+* [Analytics SDK](javascript/analytics-sdk.md)
 * [Avatar SDK](javascript/avatar-sdk.md)
 * [Leaderboard SDK](javascript/javascript-leaderboard/README.md)
   * [PlayCanvas Leaderboard minimal example](javascript/javascript-leaderboard/playcanvas-leaderboard-minimal-example.md)
