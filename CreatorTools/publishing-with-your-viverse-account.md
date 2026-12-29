@@ -172,7 +172,7 @@ The **Videos** tab is active when the tab label is highlighted. This view shows 
 The **Content Analytics** page shows how players engage with one game or experience at a time: how long they play, whether they come back, and what they do. Use **All**, **Experiences**, or **Games** to filter your content, then choose a title and a date range.
 
 {% hint style="info" %}
-This page needs the VIVERSE Analytics SDK. Until your content sends events through the SDK, you see a preview with sample data. To set it up, see the [Analytics SDK](https://app.gitbook.com/s/StEZJb1cl50eSxquMjc5/javascript/analytics-sdk) guide in Developer Tools.
+This page needs the VIVERSE Analytics SDK. Until your content sends events through the SDK, you see a preview with sample data. To set it up, see the [Analytics SDK](https://docs.viverse.com/developer-tools/javascript/analytics-sdk) guide in Developer Tools.
 {% endhint %}
 
 The numbers on this page can differ from your verified views, for example because some players use ad blockers. Payouts and leaderboards use verified data only.
@@ -209,7 +209,7 @@ Select an event to see its properties, then choose how to summarize them:
 * **Count** shows how many times each property value occurred.
 * **Avg** and **Sum** show the average or total of a property's numeric values, such as `score`. A dash (—) means the property has no numeric values.
 
-To choose which events to track, see [Track custom events](https://app.gitbook.com/s/StEZJb1cl50eSxquMjc5/javascript/analytics-sdk#track-custom-events).
+To choose which events to track, see [Track custom events](https://docs.viverse.com/developer-tools/javascript/analytics-sdk#track-custom-events).
 
 ***
 
