@@ -181,11 +181,11 @@ The numbers on this page can differ from your verified views, for example becaus
 
 The percentage of new players who came back the day after they first played. The chart shows how the rate changed over your date range.
 
-<figure><img src=".gitbook/assets/content-analytics-return-rate.png" alt="Next-day return rate of 8.3% beside a chart of the daily rate"><figcaption><p>Next-day return rate</p></figcaption></figure>
+<figure><img src=".gitbook/assets/690a9340-f4bf-46ab-b004-3b7c7e0664d2.png" alt="Next-day return rate of 8.3% beside a chart of the daily rate"><figcaption><p>Next-day return rate</p></figcaption></figure>
 
 ### Engagement and retention
 
-<figure><img src=".gitbook/assets/content-analytics-engagement-retention.png" alt="Engagement metrics above a retention table with D1, D7, and D30 columns"><figcaption><p>Engagement metrics and the Retention table</p></figcaption></figure>
+<figure><img src=".gitbook/assets/preview.webp" alt="Engagement metrics above a retention table with D1, D7, and D30 columns"><figcaption><p>Engagement metrics and the Retention table</p></figcaption></figure>
 
 | Section | Description |
 | --- | --- |
@@ -202,7 +202,7 @@ A dash (—) in the Retention table means the cohort is too recent to measure. T
 
 This section lists the events you track with the Analytics SDK, such as `level_complete`, and how many times each one happened in your date range.
 
-<figure><img src=".gitbook/assets/content-analytics-custom-events.png" alt="A list of custom events with counts, beside the property values for the selected event"><figcaption><p>Custom events, with the details of the selected event</p></figcaption></figure>
+<figure><img src=".gitbook/assets/5810fe07-f42f-4e68-b2eb-af58972fdd09.png" alt="A list of custom events with counts, beside the property values for the selected event"><figcaption><p>Custom events, with the details of the selected event</p></figcaption></figure>
 
 Select an event to see its properties, then choose how to summarize them:
 
