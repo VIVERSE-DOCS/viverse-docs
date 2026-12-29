@@ -22,7 +22,7 @@ This page covers version `0.1.0-rc9`. Method names and behavior can still change
 You need:
 
 * A [VIVERSE App ID](https://app.gitbook.com/s/4pMiThqqrBzfvP8uy5am/how-to-publish#option-2-create-an-experience-create-an-app-id) for your world. You pass it to the SDK as `writeKey`.
-* The [VIVERSE Analytics SDK package](https://github.com/VIVERSE-DOCS/viverse-docs/blob/main/samples/va-web-sdk-0.1.0-rc9.zip), `va-web-sdk-0.1.0-rc9.zip`.
+* The Analytics SDK file, [`va.global.js`](https://github.com/VIVERSE-DOCS/viverse-docs/blob/main/samples/va-web-sdk-0.1.0-rc9/va.global.js), and its [`THIRD_PARTY_NOTICES.txt`](https://github.com/VIVERSE-DOCS/viverse-docs/blob/main/samples/va-web-sdk-0.1.0-rc9/THIRD_PARTY_NOTICES.txt).
 * Access to your project's HTML page and static files.
 
 You don't need VIVERSE login. The SDK counts anonymous visitors and doesn't use VIVERSE accounts.
@@ -33,7 +33,7 @@ You don't need VIVERSE login. The SDK counts anonymous visitors and doesn't use 
 {% step %}
 ### Add the SDK file to your project
 
-Copy `va.global.js` and `THIRD_PARTY_NOTICES.txt` from the package into your project, for example into a `vendor` folder next to `index.html`. The license notices must be published together with the SDK.
+Download `va.global.js` and `THIRD_PARTY_NOTICES.txt`, and copy them into your project, for example into a `vendor` folder next to `index.html`. The license notices must be published together with the SDK.
 {% endstep %}
 
 {% step %}
@@ -48,7 +48,7 @@ Add the script tag to your HTML page, before any code that uses it.
 ></script>
 ```
 
-The `integrity` value lets the browser refuse the file if anyone has changed it. The value above works only for version `0.1.0-rc9`. For any other version, copy the value from the `va.global.js.sri` file in that version's package.
+The `integrity` value lets the browser refuse the file if anyone has changed it. The value above works only for version `0.1.0-rc9`, because every version has its own.
 {% endstep %}
 
 {% step %}
@@ -182,7 +182,7 @@ Automated browsers, such as headless Chrome in a test suite, don't send events.
 | --- | --- | --- |
 | No events are sent | `page()` or `track()` ran before `create()` | Look for `not_initialized` in the console, and call `create()` first. |
 | No events are sent, and there are no warnings | An ad blocker, or an automated browser | Turn off the ad blocker and use a normal browser. Players who use ad blockers may not be counted. |
-| "Failed to find a valid digest in the 'integrity' attribute" | The `integrity` value and `va.global.js` don't match | Use the value from the `va.global.js.sri` file in the same package. |
+| "Failed to find a valid digest in the 'integrity' attribute" | The `integrity` value and `va.global.js` don't match | Download `va.global.js` again, and use the value shown in [Load the script](analytics-sdk.md#load-the-script). |
 | The script is blocked with a CORS error | `va.global.js` is on another domain that doesn't allow it | Serve the file from your own project. To use another domain, it must send CORS headers, and the script tag needs `crossorigin="anonymous"`. |
 
 ## Privacy
@@ -193,7 +193,7 @@ The VIVERSE privacy policy discloses this data collection, so your world doesn't
 
 | Collected | Not collected |
 | --- | --- |
-| <ul><li>The events, properties, and paths you send</li><li>The page's URL</li><li>The URL and referrer the session started from</li><li>Browser, operating system, device type, language, timezone, and screen size</li><li>An anonymous visitor ID</li></ul> | <ul><li>VIVERSE account IDs</li><li>URL query strings and fragments</li><li>Marketing parameters (<code>utm_*</code>) and ad click IDs</li><li>Session recordings</li></ul> |
+| <ul><li>The events, properties, and paths you send</li><li>The page's URL, and its title on page views</li><li>The URL and referrer the session started from</li><li>Browser, operating system, device type, language, timezone, and screen size</li><li>An anonymous visitor ID</li></ul> | <ul><li>VIVERSE account IDs</li><li>URL query strings and fragments</li><li>Marketing parameters (<code>utm_*</code>) and ad click IDs</li><li>Session recordings</li></ul> |
 
 As with any web request, the analytics service also receives the player's IP address. The SDK sets no cookies. It stores its data, including the visitor ID, in the browser's `localStorage` and `sessionStorage`.
 
@@ -205,7 +205,7 @@ As with any web request, the analytics service also receives the player's IP add
 Don't put names, email addresses, phone numbers, account IDs, tokens, or text typed by players in event names, properties, or paths. Send general values instead, such as `level: '3'` or `result: 'win'`.
 {% endhint %}
 
-Don't put personal data in your page's URL path either, because the SDK sends it with every event.
+Don't put personal data in your page's title or URL path either, because the SDK sends those too.
 
 ## Update to a new version
 
@@ -234,7 +234,3 @@ Call every method on `window.va`. None of them return a value.
 | `page({ path })` | `path` (string, required): the area of your world | Records a page view. |
 | `track(name, properties)` | `name` (string, required): the event name<br>`properties` (object, optional): names and string values | Records a custom event. A value that is an `http(s)://` URL is sent without its query string and fragment. |
 | `flush()` | None | Does nothing. Events are sent automatically. |
-
-## Use an AI coding agent
-
-The SDK package includes an integration guide for AI coding agents, such as Claude Code and Cursor. Give your agent the `skills/viverse-analytics` folder, then ask it to add VIVERSE Analytics to your project.
