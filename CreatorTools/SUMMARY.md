@@ -87,5 +87,9 @@
 
 ## Unity SDK
 
+```yaml
+hidden: true
+```
+
 * [Porting from Unity to PlayCanvas](unity-sdk/porting-from-unity-to-playcanvas.md)
 * [Overview](unity-sdk/overview.md)

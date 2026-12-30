@@ -2,7 +2,7 @@
 description: >-
   Overview of the VIVERSE Studio creator dashboard. Covers channel analytics on
   the Dashboard, Partner Program information, content management for
-  experiences, games, and videos, and Content Analytics for each title.
+  experiences, games, and videos, and Content Analytics.
 ---
 
 # VIVERSE Studio
@@ -187,12 +187,12 @@ The percentage of new players who came back the day after they first played. The
 
 <figure><img src=".gitbook/assets/preview.webp" alt="Engagement metrics above a retention table with D1, D7, and D30 columns"><figcaption><p>Engagement metrics and the Retention table</p></figcaption></figure>
 
-| Section | Description |
-| --- | --- |
-| SDK-tracked sessions | The number of play sessions the Analytics SDK recorded. A session ends after 30 minutes without activity, or after 24 hours. A player who comes back later starts a new session. |
-| Avg session length | The average time from the first to the last activity in a session. |
-| Avg first interaction | The average time until a player first interacts in a session. Lower is better. |
-| Retention | The percentage of players who started another session exactly 1 day (**D1**), 7 days (**D7**), or 30 days (**D30**) after their first one. Each row is a cohort: the players who first played on that date. |
+| Section               | Description                                                                                                                                                                                                 |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SDK-tracked sessions  | The number of play sessions the Analytics SDK recorded. A session ends after 30 minutes without activity, or after 24 hours. A player who comes back later starts a new session.                            |
+| Avg session length    | The average time from the first to the last activity in a session.                                                                                                                                          |
+| Avg first interaction | The average time until a player first interacts in a session. Lower is better.                                                                                                                              |
+| Retention             | The percentage of players who started another session exactly 1 day (**D1**), 7 days (**D7**), or 30 days (**D30**) after their first one. Each row is a cohort: the players who first played on that date. |
 
 The percentage beside each engagement metric shows the change from the previous period.
 
